@@ -99,9 +99,11 @@ final class MethodCallHandlerImpl implements MethodCallHandler {
     private void onChangeSettings(MethodCall call, Result result) {
         try {
             final Integer locationAccuracy = location.mapFlutterAccuracy.get((Integer) call.argument("accuracy"));
-            final Long updateIntervalMilliseconds = new Long((int) call.argument("interval"));
-            final Long fastestUpdateIntervalMilliseconds = updateIntervalMilliseconds / 2;
-            final Float distanceFilter = new Float((double) call.argument("distanceFilter"));
+            Number intervalArg = call.argument("interval");
+            Number distanceFilterArg = call.argument("distanceFilter");
+            Long updateIntervalMilliseconds = Long.valueOf(intervalArg != null ? intervalArg.longValue() : 0L);
+            Float distanceFilter = Float.valueOf(distanceFilterArg != null ? distanceFilterArg.floatValue() : 0.0f);
+            Long fastestUpdateIntervalMilliseconds = Long.valueOf(updateIntervalMilliseconds / 2);
 
             location.changeSettings(locationAccuracy, updateIntervalMilliseconds, fastestUpdateIntervalMilliseconds,
                     distanceFilter);
@@ -176,8 +178,8 @@ final class MethodCallHandlerImpl implements MethodCallHandler {
                 }
             } else {
                 if (enable) {
-                    locationService.setResult(result);
-                    locationService.requestBackgroundPermissions();
+                    location.result = result;
+                    location.requestPermissions();
                 } else {
                     locationService.disableBackgroundMode();
 

@@ -71,7 +71,7 @@ class BackgroundNotification(
             val channel = NotificationChannel(
                 channelId,
                 channelName,
-                NotificationManager.IMPORTANCE_NONE
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
                 lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
@@ -126,7 +126,7 @@ class BackgroundNotification(
     }
 }
 
-class FlutterLocationService : Service(), PluginRegistry.RequestPermissionsResultListener {
+class FlutterLocationService : Service() {
     companion object {
         private const val TAG = "FlutterLocationService"
 
@@ -150,16 +150,11 @@ class FlutterLocationService : Service(), PluginRegistry.RequestPermissionsResul
         private set
 
     // Store result until a permission check is resolved
-    var result: MethodChannel.Result? = null
-
     val locationActivityResultListener: PluginRegistry.ActivityResultListener?
         get() = location
 
     val locationRequestPermissionsResultListener: PluginRegistry.RequestPermissionsResultListener?
         get() = location
-
-    val serviceRequestPermissionsResultListener: PluginRegistry.RequestPermissionsResultListener
-        get() = this
 
     inner class LocalBinder : Binder() {
         fun getService(): FlutterLocationService = this@FlutterLocationService
@@ -197,37 +192,7 @@ class FlutterLocationService : Service(), PluginRegistry.RequestPermissionsResul
     }
 
     fun checkBackgroundPermissions(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            activity?.let {
-                val locationPermissionState = ActivityCompat.checkSelfPermission(
-                    it,
-                    Manifest.permission.ACCESS_BACKGROUND_LOCATION
-                )
-                locationPermissionState == PackageManager.PERMISSION_GRANTED
-            } ?: throw ActivityNotFoundException()
-        } else {
-            location?.checkPermissions() ?: false
-        }
-    }
-
-    fun requestBackgroundPermissions() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            activity?.let {
-                ActivityCompat.requestPermissions(
-                    it,
-                    arrayOf(
-                        Manifest.permission.ACCESS_FINE_LOCATION,
-                        Manifest.permission.ACCESS_BACKGROUND_LOCATION
-                    ),
-                    REQUEST_PERMISSIONS_REQUEST_CODE
-                )
-            } ?: throw ActivityNotFoundException()
-        } else {
-            location?.result = this.result
-            location?.requestPermissions()
-            // result passed to Location reference here won't be needed
-            this.result = null
-        }
+        return location?.checkPermissions() ?: false
     }
 
     fun isInForegroundMode(): Boolean = isForeground
@@ -238,10 +203,11 @@ class FlutterLocationService : Service(), PluginRegistry.RequestPermissionsResul
         } else {
             Log.d(TAG, "Start service in foreground mode.")
 
-            val notification = backgroundNotification!!.build()
-            startForeground(ONGOING_NOTIFICATION_ID, notification)
-
-            isForeground = true
+            backgroundNotification?.let {
+                val notification = it.build()
+                startForeground(ONGOING_NOTIFICATION_ID, notification)
+                isForeground = true
+            }
         }
     }
 
@@ -271,38 +237,4 @@ class FlutterLocationService : Service(), PluginRegistry.RequestPermissionsResul
         this.activity = activity
         location?.setActivity(activity)
     }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && requestCode == REQUEST_PERMISSIONS_REQUEST_CODE && permissions.size == 2 &&
-            permissions[0] == Manifest.permission.ACCESS_FINE_LOCATION && permissions[1] == Manifest.permission.ACCESS_BACKGROUND_LOCATION
-        ) {
-            if (grantResults[0] == PackageManager.PERMISSION_GRANTED && grantResults[1] == PackageManager.PERMISSION_GRANTED) {
-                // Permissions granted, background mode can be enabled
-                enableBackgroundMode()
-                result?.success(1)
-                result = null
-            } else {
-                if (!shouldShowRequestBackgroundPermissionRationale()) {
-                    result?.error(
-                        "PERMISSION_DENIED_NEVER_ASK",
-                        "Background location permission denied forever - please open app settings",
-                        null
-                    )
-                } else {
-                    result?.error("PERMISSION_DENIED", "Background location permission denied", null)
-                }
-                result = null
-            }
-        }
-        return false
-    }
-
-    private fun shouldShowRequestBackgroundPermissionRationale(): Boolean =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            activity?.let {
-                ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-            } ?: throw ActivityNotFoundException()
-        } else {
-            false
-        }
 }
