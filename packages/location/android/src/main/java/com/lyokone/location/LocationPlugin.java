@@ -102,7 +102,6 @@ public class LocationPlugin implements FlutterPlugin, ActivityAware {
 
         activityBinding.addActivityResultListener(locationService.getLocationActivityResultListener());
         activityBinding.addRequestPermissionsResultListener(locationService.getLocationRequestPermissionsResultListener());
-        activityBinding.addRequestPermissionsResultListener(locationService.getServiceRequestPermissionsResultListener());
 
         methodCallHandler.setLocation(locationService.getLocation());
         methodCallHandler.setLocationService(locationService);
@@ -117,7 +116,6 @@ public class LocationPlugin implements FlutterPlugin, ActivityAware {
         methodCallHandler.setLocation(null);
 
         if(locationService != null){
-            activityBinding.removeRequestPermissionsResultListener(locationService.getServiceRequestPermissionsResultListener());
             activityBinding.removeRequestPermissionsResultListener(locationService.getLocationRequestPermissionsResultListener());
             activityBinding.removeActivityResultListener(locationService.getLocationActivityResultListener());
 

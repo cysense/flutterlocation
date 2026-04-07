@@ -30,6 +30,7 @@ import com.google.android.gms.location.LocationServices;
 import com.google.android.gms.location.LocationSettingsRequest;
 import com.google.android.gms.location.LocationSettingsStatusCodes;
 import com.google.android.gms.location.SettingsClient;
+import com.google.android.gms.location.Priority;
 
 import io.flutter.plugin.common.EventChannel.EventSink;
 import io.flutter.plugin.common.MethodChannel.Result;
@@ -64,7 +65,7 @@ public class FlutterLocation
     // Parameters of the request
     private long updateIntervalMilliseconds = 5000;
     private long fastestUpdateIntervalMilliseconds = updateIntervalMilliseconds / 2;
-    private Integer locationAccuracy = LocationRequest.PRIORITY_HIGH_ACCURACY;
+    private Integer locationAccuracy = Priority.PRIORITY_HIGH_ACCURACY;
     private float distanceFilter = 0f;
 
     public EventSink events;
@@ -82,12 +83,12 @@ public class FlutterLocation
 
     public SparseArray<Integer> mapFlutterAccuracy = new SparseArray<Integer>() {
         {
-            put(0, LocationRequest.PRIORITY_NO_POWER);
-            put(1, LocationRequest.PRIORITY_LOW_POWER);
-            put(2, LocationRequest.PRIORITY_BALANCED_POWER_ACCURACY);
-            put(3, LocationRequest.PRIORITY_HIGH_ACCURACY);
-            put(4, LocationRequest.PRIORITY_HIGH_ACCURACY);
-            put(5, LocationRequest.PRIORITY_LOW_POWER);
+            put(0, Priority.PRIORITY_PASSIVE);
+            put(1, Priority.PRIORITY_LOW_POWER);
+            put(2, Priority.PRIORITY_BALANCED_POWER_ACCURACY);
+            put(3, Priority.PRIORITY_HIGH_ACCURACY);
+            put(4, Priority.PRIORITY_HIGH_ACCURACY);
+            put(5, Priority.PRIORITY_LOW_POWER);
         }
     };
 
@@ -111,7 +112,7 @@ public class FlutterLocation
             }
             mFusedLocationClient = null;
             mSettingsClient = null;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && locationManager != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && locationManager != null && mMessageListener != null) {
                 locationManager.removeNmeaListener(mMessageListener);
                 mMessageListener = null;
             }
@@ -216,7 +217,7 @@ public class FlutterLocation
      * Creates a callback for receiving location events.
      */
     private void createLocationCallback() {
-        if (mLocationCallback != null) {
+        if (mFusedLocationClient != null && mLocationCallback != null) {
             mFusedLocationClient.removeLocationUpdates(mLocationCallback);
             mLocationCallback = null;
         }
@@ -246,9 +247,13 @@ public class FlutterLocation
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
                     loc.put("elapsedRealtimeNanos", (double) location.getElapsedRealtimeNanos());
 
-                    if (location.isFromMockProvider()) {
-                        loc.put("isMock", (double) 1);
+                    boolean isMock;
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        isMock = location.isMock();
+                    } else {
+                        isMock = location.isFromMockProvider();
                     }
+                    loc.put("isMock", isMock ? 1.0 : 0.0);
                 } else {
                     loc.put("isMock", (double) 0);
                 }
@@ -303,12 +308,15 @@ public class FlutterLocation
      * Sets up the location request. Android has two location request settings:
      */
     private void createLocationRequest() {
-        mLocationRequest = LocationRequest.create();
+        final int priority = (this.locationAccuracy != null)
+                ? this.locationAccuracy
+                : Priority.PRIORITY_HIGH_ACCURACY;
 
-        mLocationRequest.setInterval(this.updateIntervalMilliseconds);
-        mLocationRequest.setFastestInterval(this.fastestUpdateIntervalMilliseconds);
-        mLocationRequest.setPriority(this.locationAccuracy);
-        mLocationRequest.setSmallestDisplacement(this.distanceFilter);
+        LocationRequest.Builder builder = new LocationRequest.Builder(priority, this.updateIntervalMilliseconds)
+                .setMinUpdateIntervalMillis(this.fastestUpdateIntervalMilliseconds)
+                .setMinUpdateDistanceMeters(this.distanceFilter);
+
+        mLocationRequest = builder.build();
     }
 
     /**
@@ -329,7 +337,7 @@ public class FlutterLocation
     public boolean checkPermissions() {
         if (this.activity == null) {
             result.error("MISSING_ACTIVITY", "You should not checkPermissions activation outside of an activity.", null);
-            throw new ActivityNotFoundException();
+            return false;
         }
         int locationPermissionState = ActivityCompat.checkSelfPermission(activity,
                 Manifest.permission.ACCESS_FINE_LOCATION);
@@ -339,7 +347,7 @@ public class FlutterLocation
     public void requestPermissions() {
         if (this.activity == null) {
             result.error("MISSING_ACTIVITY", "You should not requestPermissions activation outside of an activity.", null);
-            throw new ActivityNotFoundException();
+            return;
         }
         if (checkPermissions()) {
             result.success(1);
@@ -373,7 +381,7 @@ public class FlutterLocation
     public void requestService(final Result requestServiceResult) {
         if (this.activity == null) {
             requestServiceResult.error("MISSING_ACTIVITY", "You should not requestService activation outside of an activity.", null);
-            throw new ActivityNotFoundException();
+            return;
         }
         try {
             if (this.checkServiceEnabled()) {
@@ -418,7 +426,7 @@ public class FlutterLocation
     public void startRequestingLocation() {
         if (this.activity == null) {
             result.error("MISSING_ACTIVITY", "You should not requestLocation activation outside of an activity.", null);
-            throw new ActivityNotFoundException();
+            return;
         }
         mSettingsClient.checkLocationSettings(mLocationSettingsRequest)
                 .addOnSuccessListener(activity, locationSettingsResponse -> {
