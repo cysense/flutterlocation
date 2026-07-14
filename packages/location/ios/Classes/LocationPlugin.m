@@ -18,9 +18,25 @@
 @property(assign, nonatomic) BOOL flutterListening;
 @property(assign, nonatomic) BOOL hasInit;
 @property(assign, nonatomic) BOOL applicationHasLocationBackgroundMode;
+#ifdef DEBUG
+@property(assign, nonatomic) NSUInteger routeTrackerDelegateUpdateCount;
+@property(assign, nonatomic) NSUInteger routeTrackerEventSinkEmitCount;
+@property(assign, nonatomic) NSUInteger routeTrackerEventSinkReturnCount;
+@property(assign, nonatomic) NSUInteger routeTrackerStreamListenCount;
+@property(assign, nonatomic) NSUInteger routeTrackerStreamCancelCount;
+#endif
 @end
 
 @implementation LocationPlugin
+
+#ifdef DEBUG
+- (BOOL)routeTrackerAllowsBackgroundLocationUpdates {
+  if (@available(iOS 9.0, *)) {
+    return self.clLocationManager.allowsBackgroundLocationUpdates;
+  }
+  return NO;
+}
+#endif
 
 + (void)registerWithRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar {
   FlutterMethodChannel *channel =
@@ -114,6 +130,12 @@
       if (@available(iOS 11.0, *)) {
         self.clLocationManager.showsBackgroundLocationIndicator = enable;
       }
+#ifdef DEBUG
+      NSLog(@"[RouteTrackerLocationDiagnostics] background_mode enable=%d "
+             "allowsBackground=%d applicationState=%ld",
+            enable, [self routeTrackerAllowsBackgroundLocationUpdates],
+            (long)UIApplication.sharedApplication.applicationState);
+#endif
       result(enable ? @1 : @0);
     } else {
       result(@0);
@@ -295,6 +317,16 @@
   self.flutterEventSink = events;
   self.flutterListening = YES;
 
+#ifdef DEBUG
+  self.routeTrackerStreamListenCount += 1;
+  NSLog(@"[RouteTrackerLocationDiagnostics] stream_listen count=%lu "
+         "applicationState=%ld listening=%d sink=%d allowsBackground=%d",
+        (unsigned long)self.routeTrackerStreamListenCount,
+        (long)UIApplication.sharedApplication.applicationState,
+        self.flutterListening, self.flutterEventSink != nil,
+        [self routeTrackerAllowsBackgroundLocationUpdates]);
+#endif
+
   if ([self isPermissionGranted]) {
     [self.clLocationManager startUpdatingLocation];
   } else {
@@ -305,6 +337,19 @@
 }
 
 - (FlutterError *)onCancelWithArguments:(id)arguments {
+#ifdef DEBUG
+  self.routeTrackerStreamCancelCount += 1;
+  NSLog(@"[RouteTrackerLocationDiagnostics] stream_cancel count=%lu "
+         "delegateCount=%lu emitCount=%lu returnCount=%lu "
+         "applicationState=%ld listening=%d sink=%d allowsBackground=%d",
+        (unsigned long)self.routeTrackerStreamCancelCount,
+        (unsigned long)self.routeTrackerDelegateUpdateCount,
+        (unsigned long)self.routeTrackerEventSinkEmitCount,
+        (unsigned long)self.routeTrackerEventSinkReturnCount,
+        (long)UIApplication.sharedApplication.applicationState,
+        self.flutterListening, self.flutterEventSink != nil,
+        [self routeTrackerAllowsBackgroundLocationUpdates]);
+#endif
   self.flutterListening = NO;
   [self.clLocationManager stopUpdatingLocation];
   return nil;
@@ -314,6 +359,18 @@
 
 - (void)locationManager:(CLLocationManager *)manager
      didUpdateLocations:(NSArray<CLLocation *> *)locations {
+#ifdef DEBUG
+  self.routeTrackerDelegateUpdateCount += 1;
+  NSLog(@"[RouteTrackerLocationDiagnostics] delegate_update count=%lu "
+         "batchCount=%lu applicationState=%ld listening=%d sink=%d "
+         "allowsBackground=%d waitNext=%d",
+        (unsigned long)self.routeTrackerDelegateUpdateCount,
+        (unsigned long)locations.count,
+        (long)UIApplication.sharedApplication.applicationState,
+        self.flutterListening, self.flutterEventSink != nil,
+        [self routeTrackerAllowsBackgroundLocationUpdates],
+        self.waitNextLocation);
+#endif
   if (self.waitNextLocation > 0) {
     self.waitNextLocation -= 1;
     return;
@@ -341,8 +398,35 @@
     self.flutterResult(coordinatesDict);
   }
   if (self.flutterListening) {
+#ifdef DEBUG
+    self.routeTrackerEventSinkEmitCount += 1;
+    NSLog(@"[RouteTrackerLocationDiagnostics] event_sink_emit count=%lu "
+           "delegateCount=%lu applicationState=%ld",
+          (unsigned long)self.routeTrackerEventSinkEmitCount,
+          (unsigned long)self.routeTrackerDelegateUpdateCount,
+          (long)UIApplication.sharedApplication.applicationState);
+#endif
     self.flutterEventSink(coordinatesDict);
+#ifdef DEBUG
+    self.routeTrackerEventSinkReturnCount += 1;
+    NSLog(@"[RouteTrackerLocationDiagnostics] event_sink_return count=%lu "
+           "delegateCount=%lu applicationState=%ld",
+          (unsigned long)self.routeTrackerEventSinkReturnCount,
+          (unsigned long)self.routeTrackerDelegateUpdateCount,
+          (long)UIApplication.sharedApplication.applicationState);
+#endif
   } else {
+#ifdef DEBUG
+    NSLog(@"[RouteTrackerLocationDiagnostics] stream_inactive_stop "
+           "delegateCount=%lu emitCount=%lu returnCount=%lu "
+           "applicationState=%ld sink=%d allowsBackground=%d",
+          (unsigned long)self.routeTrackerDelegateUpdateCount,
+          (unsigned long)self.routeTrackerEventSinkEmitCount,
+          (unsigned long)self.routeTrackerEventSinkReturnCount,
+          (long)UIApplication.sharedApplication.applicationState,
+          self.flutterEventSink != nil,
+          [self routeTrackerAllowsBackgroundLocationUpdates]);
+#endif
     [self.clLocationManager stopUpdatingLocation];
     self.waitNextLocation = 2;
   }
