@@ -6,6 +6,15 @@
 #import <CoreLocation/CoreLocation.h>
 #endif
 
+#import "RouteTrackerLocationTransportHealthState.h"
+
+@class LocationPlugin;
+
+@interface RouteTrackerLocationTransportHealthStreamHandler
+    : NSObject <FlutterStreamHandler>
+- (instancetype)initWithPlugin:(LocationPlugin *)plugin;
+@end
+
 @interface LocationPlugin () <FlutterStreamHandler, CLLocationManagerDelegate>
 @property(strong, nonatomic) CLLocationManager *clLocationManager;
 @property(copy, nonatomic) FlutterResult flutterResult;
@@ -18,6 +27,18 @@
 @property(assign, nonatomic) BOOL flutterListening;
 @property(assign, nonatomic) BOOL hasInit;
 @property(assign, nonatomic) BOOL applicationHasLocationBackgroundMode;
+@property(strong, nonatomic)
+    RouteTrackerLocationTransportHealthState *transportHealthState;
+@property(strong, nonatomic)
+    RouteTrackerLocationTransportHealthStreamHandler
+        *transportHealthStreamHandler;
+@property(copy, nonatomic) FlutterEventSink transportHealthEventSink;
+@property(assign, nonatomic) BOOL transportHealthListening;
+@property(assign, nonatomic) CLAuthorizationStatus lastAuthorizationStatus;
+@property(assign, nonatomic) BOOL hasLastAuthorizationStatus;
+- (void)emitTransportHealthEventType:(NSString *)eventType
+                              reason:(NSString *)reason
+                         clErrorCode:(nullable NSNumber *)clErrorCode;
 #ifdef DEBUG
 @property(assign, nonatomic) NSUInteger routeTrackerDelegateUpdateCount;
 @property(assign, nonatomic) NSUInteger routeTrackerEventSinkEmitCount;
@@ -25,6 +46,41 @@
 @property(assign, nonatomic) NSUInteger routeTrackerStreamListenCount;
 @property(assign, nonatomic) NSUInteger routeTrackerStreamCancelCount;
 #endif
+@end
+
+@interface RouteTrackerLocationTransportHealthStreamHandler ()
+@property(weak, nonatomic) LocationPlugin *plugin;
+@end
+
+
+@implementation RouteTrackerLocationTransportHealthStreamHandler
+
+- (instancetype)initWithPlugin:(LocationPlugin *)plugin {
+  self = [super init];
+  if (self) {
+    self.plugin = plugin;
+  }
+  return self;
+}
+
+- (FlutterError *)onListenWithArguments:(id)arguments
+                              eventSink:(FlutterEventSink)events {
+  LocationPlugin *plugin = self.plugin;
+  plugin.transportHealthEventSink = events;
+  plugin.transportHealthListening = YES;
+  [plugin emitTransportHealthEventType:@"snapshot"
+                                reason:@"listenerAttached"
+                           clErrorCode:nil];
+  return nil;
+}
+
+- (FlutterError *)onCancelWithArguments:(id)arguments {
+  LocationPlugin *plugin = self.plugin;
+  plugin.transportHealthListening = NO;
+  plugin.transportHealthEventSink = nil;
+  return nil;
+}
+
 @end
 
 @implementation LocationPlugin
@@ -45,10 +101,18 @@
   FlutterEventChannel *stream =
       [FlutterEventChannel eventChannelWithName:@"lyokone/locationstream"
                                 binaryMessenger:registrar.messenger];
+  FlutterEventChannel *transportHealthStream = [FlutterEventChannel
+      eventChannelWithName:@"lyokone/locationtransporthealth"
+           binaryMessenger:registrar.messenger];
 
   LocationPlugin *instance = [[LocationPlugin alloc] init];
+  instance.transportHealthStreamHandler =
+      [[RouteTrackerLocationTransportHealthStreamHandler alloc]
+          initWithPlugin:instance];
   [registrar addMethodCallDelegate:instance channel:channel];
   [stream setStreamHandler:instance];
+  [transportHealthStream
+      setStreamHandler:instance.transportHealthStreamHandler];
 }
 
 - (instancetype)init {
@@ -60,6 +124,10 @@
     self.flutterListening = NO;
     self.waitNextLocation = 2;
     self.hasInit = NO;
+    self.transportHealthState =
+        [[RouteTrackerLocationTransportHealthState alloc] init];
+    self.transportHealthListening = NO;
+    self.hasLastAuthorizationStatus = NO;
   }
   return self;
 }
@@ -80,10 +148,215 @@
   }
 }
 
+- (NSTimeInterval)transportHealthMonotonicMs {
+  return NSProcessInfo.processInfo.systemUptime * 1000.0;
+}
+
+- (NSString *)transportHealthAuthorizationReason:
+    (CLAuthorizationStatus)status {
+  switch (status) {
+  case kCLAuthorizationStatusAuthorizedAlways:
+    return @"authorizedAlways";
+  case kCLAuthorizationStatusAuthorizedWhenInUse:
+    return @"authorizedWhenInUse";
+  case kCLAuthorizationStatusDenied:
+    return @"denied";
+  case kCLAuthorizationStatusRestricted:
+    return @"restricted";
+  case kCLAuthorizationStatusNotDetermined:
+    return @"notDetermined";
+  }
+  return @"unknown";
+}
+
+- (BOOL)transportHealthAllowsBackgroundLocationUpdates {
+  if (@available(iOS 9.0, *)) {
+    return self.clLocationManager.allowsBackgroundLocationUpdates;
+  }
+  return NO;
+}
+
+- (NSDictionary<NSString *, id> *)transportHealthSnapshotWithStatus:
+    (NSString *)status {
+  CLAuthorizationStatus authorizationStatus =
+      [CLLocationManager authorizationStatus];
+  return @{
+    @"schemaVersion" : @1,
+    @"status" : status,
+    @"managerGeneration" :
+        @(self.transportHealthState.managerGeneration),
+    @"nativeDeliverySequence" :
+        @(self.transportHealthState.nativeDeliverySequence),
+    @"eventSequence" : @(self.transportHealthState.eventSequence),
+    @"lastNativeDeliveryMonotonicMs" :
+        @(self.transportHealthState.lastNativeDeliveryMonotonicMs),
+    @"observedMonotonicMs" : @([self transportHealthMonotonicMs]),
+    @"sessionActive" : @(self.transportHealthState.isSessionActive),
+    @"coordinateStreamListening" : @(self.flutterListening),
+    @"transportHealthListening" : @(self.transportHealthListening),
+    @"locationServicesEnabled" :
+        @([CLLocationManager locationServicesEnabled]),
+    @"authorizationStatus" : @(authorizationStatus),
+    @"authorizationReason" :
+        [self transportHealthAuthorizationReason:authorizationStatus],
+    @"allowsBackgroundLocationUpdates" :
+        @([self transportHealthAllowsBackgroundLocationUpdates]),
+    @"pausesLocationUpdatesAutomatically" :
+        @(self.clLocationManager.pausesLocationUpdatesAutomatically),
+    @"applicationState" : @(UIApplication.sharedApplication.applicationState),
+  };
+}
+
+- (void)emitTransportHealthEventType:(NSString *)eventType
+                              reason:(NSString *)reason
+                         clErrorCode:(NSNumber *)clErrorCode {
+  if (!self.transportHealthListening || self.transportHealthEventSink == nil) {
+    return;
+  }
+  NSMutableDictionary<NSString *, id> *event =
+      [[self transportHealthSnapshotWithStatus:@"event"] mutableCopy];
+  event[@"eventType"] = eventType;
+  event[@"reason"] = reason;
+  event[@"eventSequence"] =
+      @([self.transportHealthState advanceEventSequence]);
+  if (clErrorCode != nil) {
+    event[@"clErrorCode"] = clErrorCode;
+  }
+  self.transportHealthEventSink(event);
+}
+
+- (NSDictionary<NSString *, id> *)transportHealthStaleResult {
+  return @{
+    @"status" : @"stale",
+    @"managerGeneration" :
+        @(self.transportHealthState.managerGeneration),
+  };
+}
+
+- (BOOL)transportHealthArguments:(id)arguments
+                    sessionToken:(NSString *_Nullable *_Nonnull)sessionToken
+               managerGeneration:(NSUInteger *)managerGeneration {
+  if (![arguments isKindOfClass:[NSDictionary class]]) {
+    return NO;
+  }
+  NSDictionary *dictionary = (NSDictionary *)arguments;
+  id tokenValue = dictionary[@"sessionToken"];
+  id generationValue = dictionary[@"managerGeneration"];
+  if (![tokenValue isKindOfClass:[NSString class]] ||
+      ![generationValue isKindOfClass:[NSNumber class]]) {
+    return NO;
+  }
+  *sessionToken = (NSString *)tokenValue;
+  *managerGeneration = [(NSNumber *)generationValue unsignedIntegerValue];
+  return ((NSString *)tokenValue).length > 0 && *managerGeneration > 0;
+}
+
 - (void)handleMethodCall:(FlutterMethodCall *)call
                   result:(FlutterResult)result {
   [self initLocation];
-  if ([call.method isEqualToString:@"changeSettings"]) {
+  if ([call.method isEqualToString:@"beginTransportHealthSession"]) {
+    if (self.transportHealthState.isSessionActive) {
+      result(@{
+        @"status" : @"conflict",
+        @"managerGeneration" :
+            @(self.transportHealthState.managerGeneration),
+      });
+      return;
+    }
+    if (![CLLocationManager locationServicesEnabled] ||
+        ![self isPermissionGranted]) {
+      result(@{
+        @"status" : @"actionRequired",
+        @"reason" : ![CLLocationManager locationServicesEnabled]
+            ? @"locationServicesDisabled"
+            : @"authorizationRequired",
+      });
+      return;
+    }
+    if (!self.flutterListening) {
+      result(@{ @"status" : @"notListening" });
+      return;
+    }
+    NSString *sessionToken = NSUUID.UUID.UUIDString;
+    if (![self.transportHealthState beginSessionWithToken:sessionToken]) {
+      result(@{ @"status" : @"conflict" });
+      return;
+    }
+    [self emitTransportHealthEventType:@"sessionStarted"
+                                reason:@"recordingAuthorityBound"
+                           clErrorCode:nil];
+    result(@{
+      @"status" : @"started",
+      @"sessionToken" : sessionToken,
+      @"managerGeneration" :
+          @(self.transportHealthState.managerGeneration),
+    });
+  } else if ([call.method isEqualToString:@"endTransportHealthSession"]) {
+    NSString *sessionToken = nil;
+    NSUInteger managerGeneration = 0;
+    if (![self transportHealthArguments:call.arguments
+                           sessionToken:&sessionToken
+                      managerGeneration:&managerGeneration] ||
+        ![self.transportHealthState endSessionWithToken:sessionToken
+                                      managerGeneration:managerGeneration]) {
+      result([self transportHealthStaleResult]);
+      return;
+    }
+    [self emitTransportHealthEventType:@"sessionEnded"
+                                reason:@"recordingAuthorityReleased"
+                           clErrorCode:nil];
+    result(@{
+      @"status" : @"ended",
+      @"managerGeneration" : @(managerGeneration),
+    });
+  } else if ([call.method
+                 isEqualToString:@"reassertTransportHealthSession"]) {
+    NSString *sessionToken = nil;
+    NSUInteger managerGeneration = 0;
+    if (![self transportHealthArguments:call.arguments
+                           sessionToken:&sessionToken
+                      managerGeneration:&managerGeneration] ||
+        ![self.transportHealthState matchesSessionToken:sessionToken
+                                     managerGeneration:managerGeneration]) {
+      result([self transportHealthStaleResult]);
+      return;
+    }
+    if (![CLLocationManager locationServicesEnabled] ||
+        ![self isPermissionGranted]) {
+      NSString *reason = ![CLLocationManager locationServicesEnabled]
+          ? @"locationServicesDisabled"
+          : @"authorizationRequired";
+      [self emitTransportHealthEventType:@"actionRequired"
+                                  reason:reason
+                             clErrorCode:nil];
+      result(@{ @"status" : @"actionRequired", @"reason" : reason });
+      return;
+    }
+    if (!self.flutterListening) {
+      result(@{ @"status" : @"notListening" });
+      return;
+    }
+    [self.clLocationManager startUpdatingLocation];
+    [self emitTransportHealthEventType:@"reasserted"
+                                reason:@"exactSessionReassert"
+                           clErrorCode:nil];
+    result(@{
+      @"status" : @"reasserted",
+      @"managerGeneration" : @(managerGeneration),
+    });
+  } else if ([call.method isEqualToString:@"getTransportHealthSnapshot"]) {
+    NSString *sessionToken = nil;
+    NSUInteger managerGeneration = 0;
+    if (![self transportHealthArguments:call.arguments
+                           sessionToken:&sessionToken
+                      managerGeneration:&managerGeneration] ||
+        ![self.transportHealthState matchesSessionToken:sessionToken
+                                     managerGeneration:managerGeneration]) {
+      result([self transportHealthSnapshotWithStatus:@"stale"]);
+      return;
+    }
+    result([self transportHealthSnapshotWithStatus:@"active"]);
+  } else if ([call.method isEqualToString:@"changeSettings"]) {
 #ifdef DEBUG
     NSLog(@"[Location] changeSettings(%@)", call.arguments);
 #endif
@@ -109,8 +382,7 @@
       }
       self.clLocationManager.distanceFilter = distanceFilter;
       self.clLocationManager.pausesLocationUpdatesAutomatically =
-          [dictionary[call.arguments[@"pausesLocationUpdatesAutomatically"]]
-              boolValue];
+          [call.arguments[@"pausesLocationUpdatesAutomatically"] boolValue];
       result(@1);
     }
   } else if ([call.method isEqualToString:@"isBackgroundModeEnabled"]) {
@@ -359,6 +631,8 @@
 
 - (void)locationManager:(CLLocationManager *)manager
      didUpdateLocations:(NSArray<CLLocation *> *)locations {
+  [self.transportHealthState
+      recordNativeDeliveryAtMonotonicMs:[self transportHealthMonotonicMs]];
 #ifdef DEBUG
   self.routeTrackerDelegateUpdateCount += 1;
   NSLog(@"[RouteTrackerLocationDiagnostics] delegate_update count=%lu "
@@ -433,7 +707,62 @@
 }
 
 - (void)locationManager:(CLLocationManager *)manager
+       didFailWithError:(NSError *)error {
+  NSString *eventType = @"nativeError";
+  NSString *reason = [NSString stringWithFormat:@"clError_%ld",
+                                                (long)error.code];
+  if ([error.domain isEqualToString:kCLErrorDomain]) {
+    switch ((CLError)error.code) {
+    case kCLErrorLocationUnknown:
+      eventType = @"transientError";
+      reason = @"locationUnknown";
+      break;
+    case kCLErrorDenied:
+      eventType = @"actionRequired";
+      reason = @"denied";
+      break;
+    case kCLErrorNetwork:
+      eventType = @"transientError";
+      reason = @"network";
+      break;
+    default:
+      break;
+    }
+  }
+  [self emitTransportHealthEventType:eventType
+                              reason:reason
+                         clErrorCode:@(error.code)];
+}
+
+- (void)locationManagerDidPauseLocationUpdates:(CLLocationManager *)manager {
+  [self emitTransportHealthEventType:@"paused"
+                              reason:@"automaticPause"
+                         clErrorCode:nil];
+}
+
+- (void)locationManagerDidResumeLocationUpdates:(CLLocationManager *)manager {
+  [self emitTransportHealthEventType:@"resumed"
+                              reason:@"automaticResume"
+                         clErrorCode:nil];
+}
+
+- (void)locationManager:(CLLocationManager *)manager
     didChangeAuthorizationStatus:(CLAuthorizationStatus)status {
+  if (!self.hasLastAuthorizationStatus ||
+      self.lastAuthorizationStatus != status) {
+    self.hasLastAuthorizationStatus = YES;
+    self.lastAuthorizationStatus = status;
+    NSString *eventType =
+        status == kCLAuthorizationStatusDenied ||
+                status == kCLAuthorizationStatusRestricted
+            ? @"actionRequired"
+            : @"authorization";
+    [self emitTransportHealthEventType:eventType
+                                reason:[self
+                                           transportHealthAuthorizationReason:
+                                               status]
+                           clErrorCode:nil];
+  }
   if (status == kCLAuthorizationStatusDenied) {
     if (self.permissionWanted) {
       self.permissionWanted = NO;
@@ -476,5 +805,13 @@
   }
 #endif
 }
+
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 140000
+- (void)locationManagerDidChangeAuthorization:(CLLocationManager *)manager
+    API_AVAILABLE(ios(14.0)) {
+  [self locationManager:manager
+      didChangeAuthorizationStatus:manager.authorizationStatus];
+}
+#endif
 
 @end

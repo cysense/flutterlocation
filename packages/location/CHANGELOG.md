@@ -1,3 +1,11 @@
+## RouteTracker fork
+
+- Add an iOS typed transport-health channel, exact session fencing, native
+  delivery snapshots, and no-stop location-update reassertion.
+- Forward Core Location failure, automatic pause/resume, and authorization
+  transitions without terminating the coordinate stream.
+- Correct the iOS `pausesLocationUpdatesAutomatically` boolean setting.
+
 ## 8.0.1
 
 - Bump dependency on `location_platform_interface` to `^6.0.1` (#933)

@@ -6,6 +6,7 @@ import 'package:location_platform_interface/location_platform_interface.dart';
 
 export 'package:location_platform_interface/location_platform_interface.dart'
     show LocationAccuracy, LocationData, PermissionStatus;
+export 'src/location_transport_health.dart';
 
 /// The main access point to the `location` plugin.
 class Location implements LocationPlatform {
