@@ -54,7 +54,8 @@ class StreamHandlerImpl implements StreamHandler {
         }
 
         if (!location.checkPermissions()) {
-            location.requestPermissions();
+            eventsSink.error("PERMISSION_DENIED", "Location permission is unavailable", null);
+            location.events = null;
             return;
         }
         location.startRequestingLocation();

@@ -47,10 +47,16 @@ android {
         minSdk = 21
         targetSdk = 35
     }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+    }
 }
 
 dependencies {
     compileOnly("androidx.annotation:annotation:1.6.0")
     implementation("androidx.core:core-ktx:1.13.1")
     api("com.google.android.gms:play-services-location:21.3.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.mockito:mockito-core:5.14.2")
 }

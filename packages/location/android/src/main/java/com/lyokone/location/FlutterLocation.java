@@ -14,7 +14,6 @@ import android.location.OnNmeaMessageListener;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Looper;
-import android.util.Log;
 import android.util.SparseArray;
 
 import androidx.annotation.Nullable;
@@ -41,20 +40,17 @@ import java.util.HashMap;
 
 public class FlutterLocation
         implements PluginRegistry.RequestPermissionsResultListener, PluginRegistry.ActivityResultListener {
-    private static final String TAG = "FlutterLocation";
-
     @Nullable
     public Activity activity;
 
     private static final int REQUEST_PERMISSIONS_REQUEST_CODE = 34;
-    private static final int REQUEST_CHECK_SETTINGS = 0x1;
-
     private static final int GPS_ENABLE_REQUEST = 0x1001;
 
     public FusedLocationProviderClient mFusedLocationClient;
     private SettingsClient mSettingsClient;
     private LocationRequest mLocationRequest;
     private LocationSettingsRequest mLocationSettingsRequest;
+    private LocationSettingsRequestRunner locationSettingsRequestRunner;
     public LocationCallback mLocationCallback;
 
     @TargetApi(Build.VERSION_CODES.N)
@@ -106,12 +102,17 @@ public class FlutterLocation
             createLocationCallback();
             createLocationRequest();
             buildLocationSettingsRequest();
+            locationSettingsRequestRunner = (onSuccess, onFailure) ->
+                    mSettingsClient.checkLocationSettings(mLocationSettingsRequest)
+                            .addOnSuccessListener(activity, ignored -> onSuccess.run())
+                            .addOnFailureListener(activity, onFailure::onFailure);
         } else {
             if (mFusedLocationClient != null) {
                 mFusedLocationClient.removeLocationUpdates(mLocationCallback);
             }
             mFusedLocationClient = null;
             mSettingsClient = null;
+            locationSettingsRequestRunner = null;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && locationManager != null && mMessageListener != null) {
                 locationManager.removeNmeaListener(mMessageListener);
                 mMessageListener = null;
@@ -171,18 +172,6 @@ public class FlutterLocation
                     this.requestServiceResult.success(0);
                 }
                 this.requestServiceResult = null;
-                return true;
-            case REQUEST_CHECK_SETTINGS:
-                if (this.result == null) {
-                    return false;
-                }
-                if (resultCode == Activity.RESULT_OK) {
-                    startRequestingLocation();
-                    return true;
-                }
-
-                this.result.error("SERVICE_STATUS_DISABLED", "Failed to get location. Location services disabled", null);
-                this.result = null;
                 return true;
             default:
                 return false;
@@ -425,47 +414,49 @@ public class FlutterLocation
 
     public void startRequestingLocation() {
         if (this.activity == null) {
-            result.error("MISSING_ACTIVITY", "You should not requestLocation activation outside of an activity.", null);
+            sendError("MISSING_ACTIVITY", "You should not requestLocation activation outside of an activity.", null);
             return;
         }
-        mSettingsClient.checkLocationSettings(mLocationSettingsRequest)
-                .addOnSuccessListener(activity, locationSettingsResponse -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        locationManager.addNmeaListener(mMessageListener, null);
-                    }
-
-                    if (mFusedLocationClient != null) {
-                        mFusedLocationClient
-                                .requestLocationUpdates(mLocationRequest, mLocationCallback, Looper.myLooper());
-                    }
-                }).addOnFailureListener(activity, e -> {
-                    if (e instanceof ResolvableApiException) {
-                        ResolvableApiException rae = (ResolvableApiException) e;
-                        int statusCode = rae.getStatusCode();
-                        if (statusCode == LocationSettingsStatusCodes.RESOLUTION_REQUIRED) {
-                            try {
-                                // Show the dialog by calling startResolutionForResult(), and check the
-                                // result in onActivityResult().
-                                rae.startResolutionForResult(activity, REQUEST_CHECK_SETTINGS);
-                            } catch (IntentSender.SendIntentException sie) {
-                                Log.i(TAG, "PendingIntent unable to execute request.");
-                            }
-                        }
-                    } else {
-                        ApiException ae = (ApiException) e;
-                        int statusCode = ae.getStatusCode();
-                        if (statusCode == LocationSettingsStatusCodes.SETTINGS_CHANGE_UNAVAILABLE) {// This error code happens during AirPlane mode.
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                                locationManager.addNmeaListener(mMessageListener, null);
-                            }
-                            mFusedLocationClient.requestLocationUpdates(mLocationRequest, mLocationCallback,
-                                    Looper.myLooper());
-                        } else {// This should not happen according to Android documentation but it has been
-                            // observed on some phones.
-                            sendError("UNEXPECTED_ERROR", e.getMessage(), null);
-                        }
-                    }
-                });
+        if (locationSettingsRequestRunner == null) {
+            sendError("SERVICE_STATUS_ERROR", "Location settings client is unavailable", null);
+            return;
+        }
+        locationSettingsRequestRunner.check(
+                this::startLocationUpdates,
+                this::handleNonInteractiveLocationSettingsFailure);
     }
 
+    void startLocationUpdates() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            locationManager.addNmeaListener(mMessageListener, null);
+        }
+
+        if (mFusedLocationClient != null) {
+            mFusedLocationClient.requestLocationUpdates(mLocationRequest, mLocationCallback, Looper.myLooper());
+        }
+    }
+
+    private void handleNonInteractiveLocationSettingsFailure(Exception error) {
+        if (error instanceof ApiException) {
+            int statusCode = ((ApiException) error).getStatusCode();
+            if (statusCode == LocationSettingsStatusCodes.RESOLUTION_REQUIRED
+                    || statusCode == LocationSettingsStatusCodes.SETTINGS_CHANGE_UNAVAILABLE) {
+                sendError("SERVICE_STATUS_DISABLED", "Location services are unavailable", null);
+                return;
+            }
+        }
+        sendError("UNEXPECTED_ERROR", error.getMessage(), null);
+    }
+
+    void setLocationSettingsRequestRunnerForTesting(LocationSettingsRequestRunner runner) {
+        this.locationSettingsRequestRunner = runner;
+    }
+
+    interface LocationSettingsRequestRunner {
+        void check(Runnable onSuccess, LocationSettingsFailureListener onFailure);
+    }
+
+    interface LocationSettingsFailureListener {
+        void onFailure(Exception error);
+    }
 }
