@@ -360,6 +360,32 @@
       return;
     }
     result([self transportHealthSnapshotWithStatus:@"active"]);
+#ifdef DEBUG
+  } else if ([call.method
+                 isEqualToString:@"debugSimulateTransportHealthPause"]) {
+    NSString *sessionToken = nil;
+    NSUInteger managerGeneration = 0;
+    if (![self transportHealthArguments:call.arguments
+                           sessionToken:&sessionToken
+                      managerGeneration:&managerGeneration] ||
+        ![self.transportHealthState matchesSessionToken:sessionToken
+                                     managerGeneration:managerGeneration]) {
+      result([self transportHealthStaleResult]);
+      return;
+    }
+    if (!self.flutterListening || !self.transportHealthListening) {
+      result(@{
+        @"status" : @"notListening",
+        @"managerGeneration" : @(managerGeneration),
+      });
+      return;
+    }
+    [self locationManagerDidPauseLocationUpdates:self.clLocationManager];
+    result(@{
+      @"status" : @"emitted",
+      @"managerGeneration" : @(managerGeneration),
+    });
+#endif
   } else if ([call.method isEqualToString:@"changeSettings"]) {
 #ifdef DEBUG
     NSLog(@"[Location] changeSettings(%@)", call.arguments);

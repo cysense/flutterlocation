@@ -46,6 +46,10 @@ void main() {
             'managerGeneration': 7,
           },
         'getTransportHealthSnapshot' => _snapshotMap(),
+        'debugSimulateTransportHealthPause' => <String, dynamic>{
+            'status': 'emitted',
+            'managerGeneration': 7,
+          },
         _ => throw MissingPluginException(call.method),
       };
     });
@@ -113,6 +117,46 @@ void main() {
     expect(snapshot.coordinateStreamListening, isTrue);
     expect(snapshot.allowsBackgroundLocationUpdates, isTrue);
     expect(snapshot.pausesLocationUpdatesAutomatically, isFalse);
+  });
+
+  test('debug pause stimulus carries the exact native session', () async {
+    const session = LocationTransportHealthSession(
+      sessionToken: 'session-a',
+      managerGeneration: 7,
+    );
+
+    final result = await transportHealth.debugSimulateAutomaticPause(session);
+
+    expect(
+      result.status,
+      LocationTransportHealthDebugStimulusStatus.emitted,
+    );
+    expect(result.managerGeneration, 7);
+    expect(calls, <Matcher>[
+      isMethodCall(
+        'debugSimulateTransportHealthPause',
+        arguments: session.toArguments(),
+      ),
+    ]);
+  });
+
+  test('missing debug pause stimulus stays typed as unsupported', () async {
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      methodChannel,
+      (call) async => throw MissingPluginException(call.method),
+    );
+
+    final result = await transportHealth.debugSimulateAutomaticPause(
+      const LocationTransportHealthSession(
+        sessionToken: 'session-a',
+        managerGeneration: 7,
+      ),
+    );
+
+    expect(
+      result.status,
+      LocationTransportHealthDebugStimulusStatus.unsupported,
+    );
   });
 
   test(

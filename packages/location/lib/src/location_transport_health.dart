@@ -46,6 +46,24 @@ enum LocationTransportHealthCommandStatus {
   unknown,
 }
 
+/// Result of a debug-only native transport-health stimulus.
+enum LocationTransportHealthDebugStimulusStatus {
+  /// The exact native session emitted the requested delegate event.
+  emitted,
+
+  /// The supplied token or generation no longer owns native transport.
+  stale,
+
+  /// A required native event listener is not attached.
+  notListening,
+
+  /// The platform or build does not expose debug stimulation.
+  unsupported,
+
+  /// The native status is newer than this Dart client.
+  unknown,
+}
+
 /// Ownership state represented by a native transport-health snapshot.
 enum LocationTransportHealthSnapshotStatus {
   /// The supplied session owns the current native generation.
@@ -192,6 +210,36 @@ class LocationTransportHealthCommandResult {
   final String? reason;
 
   /// Native generation associated with the result.
+  final int? managerGeneration;
+}
+
+/// Typed result of a debug-only native transport-health stimulus.
+class LocationTransportHealthDebugStimulusResult {
+  /// Creates a debug stimulus result.
+  const LocationTransportHealthDebugStimulusResult({
+    required this.status,
+    this.reason,
+    this.managerGeneration,
+  });
+
+  /// Decodes a native debug stimulus result.
+  factory LocationTransportHealthDebugStimulusResult.fromMap(
+    Map<String, dynamic> map,
+  ) {
+    return LocationTransportHealthDebugStimulusResult(
+      status: _parseDebugStimulusStatus(map['status']),
+      reason: map['reason'] as String?,
+      managerGeneration: _readInt(map['managerGeneration']),
+    );
+  }
+
+  /// Native stimulus status.
+  final LocationTransportHealthDebugStimulusStatus status;
+
+  /// Stable native reason for non-emitted results.
+  final String? reason;
+
+  /// Current native generation when it is safe to expose.
   final int? managerGeneration;
 }
 
@@ -400,6 +448,26 @@ class LocationTransportHealth {
     return LocationTransportHealthSnapshot.fromMap(map);
   }
 
+  /// Emits the native automatic-pause delegate event for [session] in a
+  /// DEBUG iOS build. Release and unsupported platforms reject the command.
+  Future<LocationTransportHealthDebugStimulusResult>
+      debugSimulateAutomaticPause(
+    LocationTransportHealthSession session,
+  ) async {
+    try {
+      final map = await _invokeMap(
+        'debugSimulateTransportHealthPause',
+        session.toArguments(),
+      );
+      return LocationTransportHealthDebugStimulusResult.fromMap(map);
+    } on MissingPluginException {
+      return const LocationTransportHealthDebugStimulusResult(
+        status: LocationTransportHealthDebugStimulusStatus.unsupported,
+        reason: 'debug_stimulus_unavailable',
+      );
+    }
+  }
+
   /// Native state transitions, separate from the coordinate EventChannel.
   Stream<LocationTransportHealthEvent> get events {
     return _events ??= _eventChannel.receiveBroadcastStream().map((event) {
@@ -461,6 +529,18 @@ LocationTransportHealthCommandStatus _parseCommandStatus(Object? value) {
     'actionRequired' => LocationTransportHealthCommandStatus.actionRequired,
     'unsupported' => LocationTransportHealthCommandStatus.unsupported,
     _ => LocationTransportHealthCommandStatus.unknown,
+  };
+}
+
+LocationTransportHealthDebugStimulusStatus _parseDebugStimulusStatus(
+  Object? value,
+) {
+  return switch (value) {
+    'emitted' => LocationTransportHealthDebugStimulusStatus.emitted,
+    'stale' => LocationTransportHealthDebugStimulusStatus.stale,
+    'notListening' => LocationTransportHealthDebugStimulusStatus.notListening,
+    'unsupported' => LocationTransportHealthDebugStimulusStatus.unsupported,
+    _ => LocationTransportHealthDebugStimulusStatus.unknown,
   };
 }
 
