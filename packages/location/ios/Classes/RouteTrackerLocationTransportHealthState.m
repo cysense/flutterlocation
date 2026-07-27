@@ -6,6 +6,10 @@
 @property(nonatomic, readwrite) NSUInteger nativeDeliverySequence;
 @property(nonatomic, readwrite) NSUInteger eventSequence;
 @property(nonatomic, readwrite) NSTimeInterval lastNativeDeliveryMonotonicMs;
+@property(nonatomic, readwrite) NSUInteger maximumNativeDeliveryIntervalMs;
+@property(nonatomic, readwrite)
+    NSMutableDictionary<NSString *, NSNumber *>
+        *mutableNativeDeliveryCadenceBucketCounts;
 @end
 
 @implementation RouteTrackerLocationTransportHealthState
@@ -23,6 +27,9 @@
   self.nativeDeliverySequence = 0;
   self.eventSequence = 0;
   self.lastNativeDeliveryMonotonicMs = 0;
+  self.maximumNativeDeliveryIntervalMs = 0;
+  self.mutableNativeDeliveryCadenceBucketCounts =
+      [[NSMutableDictionary alloc] init];
   return YES;
 }
 
@@ -47,8 +54,43 @@
   if (!self.isSessionActive) {
     return;
   }
+  if (self.lastNativeDeliveryMonotonicMs > 0 &&
+      monotonicMs >= self.lastNativeDeliveryMonotonicMs) {
+    NSTimeInterval interval = monotonicMs - self.lastNativeDeliveryMonotonicMs;
+    NSUInteger intervalMs = (NSUInteger)(interval + 0.5);
+    self.maximumNativeDeliveryIntervalMs =
+        MAX(self.maximumNativeDeliveryIntervalMs, intervalMs);
+    NSString *bucket = [self cadenceBucketForIntervalMs:intervalMs];
+    NSUInteger count =
+        [self.mutableNativeDeliveryCadenceBucketCounts[bucket]
+            unsignedIntegerValue];
+    self.mutableNativeDeliveryCadenceBucketCounts[bucket] = @(count + 1);
+  }
   self.nativeDeliverySequence += 1;
   self.lastNativeDeliveryMonotonicMs = monotonicMs;
+}
+
+- (NSDictionary<NSString *, NSNumber *> *)nativeDeliveryCadenceBucketCounts {
+  return [self.mutableNativeDeliveryCadenceBucketCounts copy] ?: @{};
+}
+
+- (NSString *)cadenceBucketForIntervalMs:(NSUInteger)intervalMs {
+  if (intervalMs <= 1000) {
+    return @"le1000ms";
+  }
+  if (intervalMs <= 2000) {
+    return @"le2000ms";
+  }
+  if (intervalMs <= 5000) {
+    return @"le5000ms";
+  }
+  if (intervalMs <= 10000) {
+    return @"le10000ms";
+  }
+  if (intervalMs <= 30000) {
+    return @"le30000ms";
+  }
+  return @"gt30000ms";
 }
 
 - (NSUInteger)advanceEventSequence {

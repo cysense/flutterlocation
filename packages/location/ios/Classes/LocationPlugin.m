@@ -181,7 +181,7 @@
   CLAuthorizationStatus authorizationStatus =
       [CLLocationManager authorizationStatus];
   return @{
-    @"schemaVersion" : @1,
+    @"schemaVersion" : @2,
     @"status" : status,
     @"managerGeneration" :
         @(self.transportHealthState.managerGeneration),
@@ -190,6 +190,10 @@
     @"eventSequence" : @(self.transportHealthState.eventSequence),
     @"lastNativeDeliveryMonotonicMs" :
         @(self.transportHealthState.lastNativeDeliveryMonotonicMs),
+    @"maximumNativeDeliveryIntervalMs" :
+        @(self.transportHealthState.maximumNativeDeliveryIntervalMs),
+    @"nativeDeliveryCadenceBucketCounts" :
+        self.transportHealthState.nativeDeliveryCadenceBucketCounts,
     @"observedMonotonicMs" : @([self transportHealthMonotonicMs]),
     @"sessionActive" : @(self.transportHealthState.isSessionActive),
     @"coordinateStreamListening" : @(self.flutterListening),

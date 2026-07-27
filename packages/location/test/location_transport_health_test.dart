@@ -105,6 +105,11 @@ void main() {
     expect(snapshot.managerGeneration, 7);
     expect(snapshot.nativeDeliverySequence, 23);
     expect(snapshot.lastNativeDeliveryMonotonicMs, 1200.5);
+    expect(snapshot.maximumNativeDeliveryIntervalMs, 2100);
+    expect(snapshot.nativeDeliveryCadenceBucketCounts, <String, int>{
+      'le1000ms': 18,
+      'le5000ms': 4,
+    });
     expect(snapshot.coordinateStreamListening, isTrue);
     expect(snapshot.allowsBackgroundLocationUpdates, isTrue);
     expect(snapshot.pausesLocationUpdatesAutomatically, isFalse);
@@ -151,12 +156,17 @@ void main() {
 }
 
 Map<String, dynamic> _snapshotMap() => <String, dynamic>{
-      'schemaVersion': 1,
+      'schemaVersion': 2,
       'status': 'active',
       'managerGeneration': 7,
       'nativeDeliverySequence': 23,
       'eventSequence': 4,
       'lastNativeDeliveryMonotonicMs': 1200.5,
+      'maximumNativeDeliveryIntervalMs': 2100,
+      'nativeDeliveryCadenceBucketCounts': <String, int>{
+        'le1000ms': 18,
+        'le5000ms': 4,
+      },
       'observedMonotonicMs': 1250.5,
       'sessionActive': true,
       'coordinateStreamListening': true,

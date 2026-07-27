@@ -205,6 +205,8 @@ class LocationTransportHealthSnapshot {
     required this.nativeDeliverySequence,
     required this.eventSequence,
     required this.lastNativeDeliveryMonotonicMs,
+    required this.maximumNativeDeliveryIntervalMs,
+    required this.nativeDeliveryCadenceBucketCounts,
     required this.observedMonotonicMs,
     required this.sessionActive,
     required this.coordinateStreamListening,
@@ -227,6 +229,10 @@ class LocationTransportHealthSnapshot {
       eventSequence: _readInt(map['eventSequence']) ?? 0,
       lastNativeDeliveryMonotonicMs:
           _readDouble(map['lastNativeDeliveryMonotonicMs']) ?? 0,
+      maximumNativeDeliveryIntervalMs:
+          _readInt(map['maximumNativeDeliveryIntervalMs']) ?? 0,
+      nativeDeliveryCadenceBucketCounts:
+          _readCountMap(map['nativeDeliveryCadenceBucketCounts']),
       observedMonotonicMs: _readDouble(map['observedMonotonicMs']) ?? 0,
       sessionActive: map['sessionActive'] == true,
       coordinateStreamListening: map['coordinateStreamListening'] == true,
@@ -259,6 +265,12 @@ class LocationTransportHealthSnapshot {
 
   /// Process-uptime milliseconds of the latest native delegate callback.
   final double lastNativeDeliveryMonotonicMs;
+
+  /// Largest interval between consecutive native delegate callbacks.
+  final int maximumNativeDeliveryIntervalMs;
+
+  /// Fixed-bucket native delegate callback cadence for the exact session.
+  final Map<String, int> nativeDeliveryCadenceBucketCounts;
 
   /// Process-uptime milliseconds at which this snapshot was created.
   final double observedMonotonicMs;
@@ -415,6 +427,17 @@ Map<String, dynamic> _castMap(Object? value) {
 }
 
 int? _readInt(Object? value) => value is num ? value.toInt() : null;
+
+Map<String, int> _readCountMap(Object? value) {
+  if (value is! Map) {
+    return const <String, int>{};
+  }
+  return Map<String, int>.unmodifiable(<String, int>{
+    for (final entry in value.entries)
+      if (_readInt(entry.value) case final count?)
+        entry.key.toString(): count < 0 ? 0 : count,
+  });
+}
 
 double? _readDouble(Object? value) => value is num ? value.toDouble() : null;
 

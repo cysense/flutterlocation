@@ -9,6 +9,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) NSUInteger nativeDeliverySequence;
 @property(nonatomic, readonly) NSUInteger eventSequence;
 @property(nonatomic, readonly) NSTimeInterval lastNativeDeliveryMonotonicMs;
+@property(nonatomic, readonly) NSUInteger maximumNativeDeliveryIntervalMs;
+@property(nonatomic, readonly)
+    NSDictionary<NSString *, NSNumber *> *nativeDeliveryCadenceBucketCounts;
 @property(nonatomic, readonly, getter=isSessionActive) BOOL sessionActive;
 
 - (BOOL)beginSessionWithToken:(NSString *)sessionToken;
