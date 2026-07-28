@@ -60,6 +60,12 @@ final class MethodCallHandlerImpl implements MethodCallHandler {
             case "enableBackgroundMode":
                 enableBackgroundMode(call, result);
                 break;
+            case "startForegroundLocationService":
+                startForegroundLocationService(call, result);
+                break;
+            case "stopForegroundLocationService":
+                stopForegroundLocationService(call, result);
+                break;
             case "changeNotificationOptions":
                 onChangeNotificationOptions(call, result);
                 break;
@@ -168,9 +174,8 @@ final class MethodCallHandlerImpl implements MethodCallHandler {
         if (locationService != null && enable != null) {
             if (locationService.checkBackgroundPermissions()) {
                 if (enable) {
-                    locationService.enableBackgroundMode();
-
-                    result.success(1);
+                    result.error("EXPLICIT_GENERATION_REQUIRED",
+                            "Android background mode requires startForegroundLocationService.", null);
                 } else {
                     locationService.disableBackgroundMode();
 
@@ -189,6 +194,30 @@ final class MethodCallHandlerImpl implements MethodCallHandler {
         } else {
             result.success(0);
         }
+    }
+
+    private void startForegroundLocationService(MethodCall call, Result result) {
+        Number generation = call.argument("generation");
+        if (locationService == null || generation == null) {
+            result.error("FOREGROUND_SERVICE_UNAVAILABLE",
+                    "Location foreground service is not bound.", null);
+            return;
+        }
+        if (!locationService.checkBackgroundPermissions()) {
+            result.error("PERMISSION_DENIED", "Location permission is unavailable.", null);
+            return;
+        }
+        locationService.startForegroundMode(generation.longValue(), result);
+    }
+
+    private void stopForegroundLocationService(MethodCall call, Result result) {
+        Number generation = call.argument("generation");
+        if (locationService == null || generation == null) {
+            result.error("FOREGROUND_SERVICE_UNAVAILABLE",
+                    "Location foreground service is not bound.", null);
+            return;
+        }
+        result.success(locationService.stopForegroundMode(generation.longValue()));
     }
 
     private void onChangeNotificationOptions(MethodCall call, Result result) {

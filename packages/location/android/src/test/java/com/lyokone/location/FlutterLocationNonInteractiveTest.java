@@ -16,6 +16,8 @@ import android.location.LocationManager;
 import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.common.api.Status;
 import com.google.android.gms.location.LocationSettingsStatusCodes;
+import com.google.android.gms.location.FusedLocationProviderClient;
+import com.google.android.gms.location.SettingsClient;
 
 import org.junit.Before;
 import org.junit.Test;
@@ -29,8 +31,24 @@ public class FlutterLocationNonInteractiveTest {
     public void setUp() {
         Context context = mock(Context.class);
         when(context.getSystemService(Context.LOCATION_SERVICE)).thenReturn(mock(LocationManager.class));
-        location = spy(new FlutterLocation(context, mock(Activity.class)));
+        location = spy(new FlutterLocation(
+                context,
+                mock(Activity.class),
+                mock(FusedLocationProviderClient.class),
+                mock(SettingsClient.class)));
         doNothing().when(location).startLocationUpdates();
+    }
+
+    @Test
+    public void detachedActivityStillStartsApplicationOwnedUpdates() {
+        EventSink sink = mock(EventSink.class);
+        location.events = sink;
+        location.setActivity(null);
+        location.setLocationSettingsRequestRunnerForTesting((onSuccess, onFailure) -> onSuccess.run());
+
+        location.startRequestingLocation();
+
+        verify(location).startLocationUpdates();
     }
 
     @Test

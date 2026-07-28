@@ -48,11 +48,6 @@ class StreamHandlerImpl implements StreamHandler {
     @Override
     public void onListen(Object arguments, final EventSink eventsSink) {
         location.events = eventsSink;
-        if (location.activity == null) {
-            eventsSink.error("NO_ACTIVITY", null, null);
-            return;
-        }
-
         if (!location.checkPermissions()) {
             eventsSink.error("PERMISSION_DENIED", "Location permission is unavailable", null);
             location.events = null;

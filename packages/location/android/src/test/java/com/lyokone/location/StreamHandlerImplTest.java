@@ -33,7 +33,6 @@ public class StreamHandlerImplTest {
     @Test
     public void grantedPermissionStartsTheNonInteractiveSettingsCheck() {
         FlutterLocation location = mock(FlutterLocation.class);
-        location.activity = mock(Activity.class);
         when(location.checkPermissions()).thenReturn(true);
         EventSink sink = mock(EventSink.class);
         StreamHandlerImpl handler = new StreamHandlerImpl();
@@ -43,5 +42,20 @@ public class StreamHandlerImplTest {
 
         verify(location).startRequestingLocation();
         verify(location, never()).requestPermissions();
+    }
+
+    @Test
+    public void detachedActivityDoesNotBlockApplicationOwnedLocationStream() {
+        FlutterLocation location = mock(FlutterLocation.class);
+        location.activity = null;
+        when(location.checkPermissions()).thenReturn(true);
+        EventSink sink = mock(EventSink.class);
+        StreamHandlerImpl handler = new StreamHandlerImpl();
+        handler.setLocation(location);
+
+        handler.onListen(null, sink);
+
+        verify(location).startRequestingLocation();
+        verify(sink, never()).error("NO_ACTIVITY", null, null);
     }
 }

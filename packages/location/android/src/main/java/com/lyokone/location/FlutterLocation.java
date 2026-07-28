@@ -17,6 +17,7 @@ import android.os.Looper;
 import android.util.SparseArray;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.app.ActivityCompat;
 
 import com.google.android.gms.common.api.ApiException;
@@ -76,6 +77,7 @@ public class FlutterLocation
     public Result getLocationResult;
 
     private final LocationManager locationManager;
+    private final Context applicationContext;
 
     public SparseArray<Integer> mapFlutterAccuracy = new SparseArray<Integer>() {
         {
@@ -89,35 +91,55 @@ public class FlutterLocation
     };
 
     FlutterLocation(Context applicationContext, @Nullable Activity activity) {
+        this(
+                resolveApplicationContext(applicationContext),
+                activity,
+                LocationServices.getFusedLocationProviderClient(resolveApplicationContext(applicationContext)),
+                LocationServices.getSettingsClient(resolveApplicationContext(applicationContext)));
+    }
+
+    @VisibleForTesting
+    FlutterLocation(
+            Context applicationContext,
+            @Nullable Activity activity,
+            FusedLocationProviderClient fusedLocationClient,
+            SettingsClient settingsClient) {
+        this.applicationContext = resolveApplicationContext(applicationContext);
         this.activity = activity;
-        this.locationManager = (LocationManager) applicationContext.getSystemService(Context.LOCATION_SERVICE);
+        this.locationManager = (LocationManager) this.applicationContext.getSystemService(Context.LOCATION_SERVICE);
+        mFusedLocationClient = fusedLocationClient;
+        mSettingsClient = settingsClient;
+        createLocationCallback();
+        createLocationRequest();
+        buildLocationSettingsRequest();
+        locationSettingsRequestRunner = (onSuccess, onFailure) ->
+                mSettingsClient.checkLocationSettings(mLocationSettingsRequest)
+                        .addOnSuccessListener(ignored -> onSuccess.run())
+                        .addOnFailureListener(onFailure::onFailure);
+    }
+
+    private static Context resolveApplicationContext(Context context) {
+        Context resolved = context.getApplicationContext();
+        return resolved != null ? resolved : context;
     }
 
     void setActivity(@Nullable Activity activity) {
         this.activity = activity;
-        if (this.activity != null) {
-            mFusedLocationClient = LocationServices.getFusedLocationProviderClient(activity);
-            mSettingsClient = LocationServices.getSettingsClient(activity);
+    }
 
-            createLocationCallback();
-            createLocationRequest();
-            buildLocationSettingsRequest();
-            locationSettingsRequestRunner = (onSuccess, onFailure) ->
-                    mSettingsClient.checkLocationSettings(mLocationSettingsRequest)
-                            .addOnSuccessListener(activity, ignored -> onSuccess.run())
-                            .addOnFailureListener(activity, onFailure::onFailure);
-        } else {
-            if (mFusedLocationClient != null) {
-                mFusedLocationClient.removeLocationUpdates(mLocationCallback);
-            }
-            mFusedLocationClient = null;
-            mSettingsClient = null;
-            locationSettingsRequestRunner = null;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && locationManager != null && mMessageListener != null) {
-                locationManager.removeNmeaListener(mMessageListener);
-                mMessageListener = null;
-            }
+    void dispose() {
+        if (mFusedLocationClient != null && mLocationCallback != null) {
+            mFusedLocationClient.removeLocationUpdates(mLocationCallback);
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                && locationManager != null
+                && mMessageListener != null) {
+            locationManager.removeNmeaListener(mMessageListener);
+        }
+        events = null;
+        mFusedLocationClient = null;
+        mSettingsClient = null;
+        locationSettingsRequestRunner = null;
     }
 
     @Override
@@ -267,10 +289,6 @@ public class FlutterLocation
                 }
                 if (events != null) {
                     events.success(loc);
-                } else {
-                    if (mFusedLocationClient != null) {
-                        mFusedLocationClient.removeLocationUpdates(mLocationCallback);
-                    }
                 }
             }
         };
@@ -324,11 +342,7 @@ public class FlutterLocation
      * Return the current state of the permissions needed.
      */
     public boolean checkPermissions() {
-        if (this.activity == null) {
-            result.error("MISSING_ACTIVITY", "You should not checkPermissions activation outside of an activity.", null);
-            return false;
-        }
-        int locationPermissionState = ActivityCompat.checkSelfPermission(activity,
+        int locationPermissionState = ActivityCompat.checkSelfPermission(applicationContext,
                 Manifest.permission.ACCESS_FINE_LOCATION);
         return locationPermissionState == PackageManager.PERMISSION_GRANTED;
     }
@@ -413,10 +427,6 @@ public class FlutterLocation
     }
 
     public void startRequestingLocation() {
-        if (this.activity == null) {
-            sendError("MISSING_ACTIVITY", "You should not requestLocation activation outside of an activity.", null);
-            return;
-        }
         if (locationSettingsRequestRunner == null) {
             sendError("SERVICE_STATUS_ERROR", "Location settings client is unavailable", null);
             return;
@@ -432,7 +442,7 @@ public class FlutterLocation
         }
 
         if (mFusedLocationClient != null) {
-            mFusedLocationClient.requestLocationUpdates(mLocationRequest, mLocationCallback, Looper.myLooper());
+            mFusedLocationClient.requestLocationUpdates(mLocationRequest, mLocationCallback, Looper.getMainLooper());
         }
     }
 

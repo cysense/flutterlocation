@@ -3,13 +3,17 @@
 import 'dart:ui';
 
 import 'package:location_platform_interface/location_platform_interface.dart';
+import 'src/android_foreground_location_service.dart';
 
 export 'package:location_platform_interface/location_platform_interface.dart'
     show LocationAccuracy, LocationData, PermissionStatus;
+export 'src/android_foreground_location_service.dart';
 export 'src/location_transport_health.dart';
 
 /// The main access point to the `location` plugin.
-class Location implements LocationPlatform {
+class Location
+    with AndroidForegroundLocationService
+    implements LocationPlatform {
   /// Initializes the plugin and starts listening for potential platform events.
   factory Location() => instance;
 
