@@ -13,7 +13,7 @@ class ForegroundServiceSessionStateTest {
             ForegroundServiceSessionState.StartDecision.Start,
             state.acknowledgeStart(7, 41)
         )
-        assertEquals(7, state.activeGeneration)
+        assertEquals(7L, state.activeGeneration)
         assertEquals(41, state.activeStartId)
         assertEquals(
             ForegroundServiceSessionState.StopDecision.Stopped(41),
@@ -32,7 +32,7 @@ class ForegroundServiceSessionStateTest {
             ForegroundServiceSessionState.StopDecision.Stale(12),
             state.stop(11)
         )
-        assertEquals(12, state.activeGeneration)
+        assertEquals(12L, state.activeGeneration)
         assertEquals(51, state.activeStartId)
     }
 
@@ -45,6 +45,6 @@ class ForegroundServiceSessionStateTest {
             ForegroundServiceSessionState.StartDecision.Conflict(3),
             state.beginStart(4)
         )
-        assertEquals(3, state.activeGeneration)
+        assertEquals(3L, state.activeGeneration)
     }
 }
