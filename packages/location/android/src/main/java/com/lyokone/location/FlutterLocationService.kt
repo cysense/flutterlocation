@@ -149,6 +149,7 @@ class FlutterLocationService : Service() {
     private var isForeground = false
 
     private val foregroundSession = ForegroundServiceSessionState()
+    private val transportHealthState = AndroidLocationTransportHealthState()
     private val pendingStarts = mutableMapOf<Long, MethodChannel.Result>()
     private val canceledStarts = mutableSetOf<Long>()
 
@@ -174,7 +175,8 @@ class FlutterLocationService : Service() {
         super.onCreate()
         Log.d(TAG, "Creating service.")
 
-        location = FlutterLocation(applicationContext, null)
+        transportHealthState.recordServiceCreated()
+        location = FlutterLocation(applicationContext, null, transportHealthState)
         backgroundNotification = BackgroundNotification(
             applicationContext,
             CHANNEL_ID,
@@ -184,6 +186,7 @@ class FlutterLocationService : Service() {
 
     override fun onBind(intent: Intent?): IBinder {
         Log.d(TAG, "Binding to location service.")
+        transportHealthState.recordClientBound()
         return binder
     }
 
@@ -234,6 +237,7 @@ class FlutterLocationService : Service() {
                         foregroundServiceType
                     )
                     isForeground = true
+                    transportHealthState.recordForegroundPromoted(generation, startId)
                     pending?.success(foregroundStartPayload(generation))
                 } catch (error: RuntimeException) {
                     foregroundSession.stop(generation)
@@ -257,6 +261,7 @@ class FlutterLocationService : Service() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         Log.d(TAG, "Unbinding from location service.")
+        transportHealthState.recordClientUnbound()
         return super.onUnbind(intent)
     }
 
@@ -268,6 +273,7 @@ class FlutterLocationService : Service() {
         }
         pendingStarts.clear()
         canceledStarts.clear()
+        transportHealthState.recordServiceDestroyed()
         location?.dispose()
         location = null
         backgroundNotification = null
@@ -335,6 +341,7 @@ class FlutterLocationService : Service() {
         return when (val decision = foregroundSession.stop(generation)) {
             is ForegroundServiceSessionState.StopDecision.Stopped -> {
                 Log.d(TAG, "Stop foreground generation $generation.")
+                transportHealthState.recordForegroundStopped(generation)
                 stopForegroundAndStartedLifetime(decision.startId)
                 foregroundStopPayload(generation, stopped = true, stale = false)
             }
@@ -402,5 +409,54 @@ class FlutterLocationService : Service() {
     fun setActivity(activity: Activity?) {
         this.activity = activity
         location?.setActivity(activity)
+    }
+
+    fun beginTransportHealthSession(): Map<String, Any?> {
+        if (!checkBackgroundPermissions()) {
+            return mapOf("status" to "actionRequired", "reason" to "authorizationRequired")
+        }
+        if (location?.checkServiceEnabled() != true) {
+            return mapOf("status" to "actionRequired", "reason" to "locationServicesDisabled")
+        }
+        return transportHealthState.beginSession()
+    }
+
+    fun endTransportHealthSession(token: String, generation: Long): Map<String, Any?> =
+        transportHealthState.endSession(token, generation)
+
+    fun reassertTransportHealthSession(token: String, generation: Long): Map<String, Any?> {
+        if (!transportHealthState.matches(token, generation)) {
+            return transportHealthState.staleResult()
+        }
+        if (!checkBackgroundPermissions()) {
+            return mapOf("status" to "actionRequired", "reason" to "authorizationRequired")
+        }
+        if (location?.checkServiceEnabled() != true) {
+            return mapOf("status" to "actionRequired", "reason" to "locationServicesDisabled")
+        }
+        val activeLocation = location ?: return mapOf("status" to "notListening")
+        activeLocation.reassertLocationUpdates()
+        transportHealthState.reasserted(generation)
+        return mapOf("status" to "reasserted", "managerGeneration" to generation)
+    }
+
+    fun getTransportHealthSnapshot(token: String, generation: Long): Map<String, Any?> {
+        val status = if (transportHealthState.matches(token, generation)) "active" else "stale"
+        return transportHealthState.snapshot(
+            status = status,
+            locationServicesEnabled = location?.checkServiceEnabled() == true,
+            authorizationStatus = if (checkBackgroundPermissions()) {
+                PackageManager.PERMISSION_GRANTED
+            } else {
+                PackageManager.PERMISSION_DENIED
+            },
+            authorizationReason = if (checkBackgroundPermissions()) "granted" else "denied"
+        )
+    }
+
+    fun setTransportHealthEventSink(eventSink: io.flutter.plugin.common.EventChannel.EventSink?) {
+        transportHealthState.setEventSink(
+            eventSink?.let { sink -> { event -> sink.success(event) } }
+        )
     }
 }

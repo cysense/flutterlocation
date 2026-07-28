@@ -48,9 +48,11 @@ class StreamHandlerImpl implements StreamHandler {
     @Override
     public void onListen(Object arguments, final EventSink eventsSink) {
         location.events = eventsSink;
+        location.setCoordinateStreamListening(true);
         if (!location.checkPermissions()) {
             eventsSink.error("PERMISSION_DENIED", "Location permission is unavailable", null);
             location.events = null;
+            location.setCoordinateStreamListening(false);
             return;
         }
         location.startRequestingLocation();
@@ -58,8 +60,9 @@ class StreamHandlerImpl implements StreamHandler {
 
     @Override
     public void onCancel(Object arguments) {
-        location.mFusedLocationClient.removeLocationUpdates(location.mLocationCallback);
+        location.stopLocationUpdates();
         location.events = null;
+        location.setCoordinateStreamListening(false);
     }
 
 }

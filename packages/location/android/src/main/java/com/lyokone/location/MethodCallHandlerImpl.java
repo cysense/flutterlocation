@@ -66,6 +66,21 @@ final class MethodCallHandlerImpl implements MethodCallHandler {
             case "stopForegroundLocationService":
                 stopForegroundLocationService(call, result);
                 break;
+            case "beginTransportHealthSession":
+                beginTransportHealthSession(result);
+                break;
+            case "endTransportHealthSession":
+                endTransportHealthSession(call, result);
+                break;
+            case "reassertTransportHealthSession":
+                reassertTransportHealthSession(call, result);
+                break;
+            case "getTransportHealthSnapshot":
+                getTransportHealthSnapshot(call, result);
+                break;
+            case "debugSimulateTransportHealthPause":
+                result.success(java.util.Collections.singletonMap("status", "unsupported"));
+                break;
             case "changeNotificationOptions":
                 onChangeNotificationOptions(call, result);
                 break;
@@ -218,6 +233,65 @@ final class MethodCallHandlerImpl implements MethodCallHandler {
             return;
         }
         result.success(locationService.stopForegroundMode(generation.longValue()));
+    }
+
+    private void beginTransportHealthSession(Result result) {
+        if (locationService == null) {
+            result.success(java.util.Collections.singletonMap("status", "unsupported"));
+            return;
+        }
+        result.success(locationService.beginTransportHealthSession());
+    }
+
+    private void endTransportHealthSession(MethodCall call, Result result) {
+        TransportHealthArguments arguments = transportHealthArguments(call);
+        if (locationService == null || arguments == null) {
+            result.success(java.util.Collections.singletonMap("status", "stale"));
+            return;
+        }
+        result.success(locationService.endTransportHealthSession(
+                arguments.sessionToken, arguments.managerGeneration));
+    }
+
+    private void reassertTransportHealthSession(MethodCall call, Result result) {
+        TransportHealthArguments arguments = transportHealthArguments(call);
+        if (locationService == null || arguments == null) {
+            result.success(java.util.Collections.singletonMap("status", "stale"));
+            return;
+        }
+        result.success(locationService.reassertTransportHealthSession(
+                arguments.sessionToken, arguments.managerGeneration));
+    }
+
+    private void getTransportHealthSnapshot(MethodCall call, Result result) {
+        TransportHealthArguments arguments = transportHealthArguments(call);
+        if (locationService == null || arguments == null) {
+            result.success(java.util.Collections.singletonMap("status", "stale"));
+            return;
+        }
+        result.success(locationService.getTransportHealthSnapshot(
+                arguments.sessionToken, arguments.managerGeneration));
+    }
+
+    @Nullable
+    private TransportHealthArguments transportHealthArguments(MethodCall call) {
+        String sessionToken = call.argument("sessionToken");
+        Number managerGeneration = call.argument("managerGeneration");
+        if (sessionToken == null || sessionToken.isEmpty() || managerGeneration == null
+                || managerGeneration.longValue() <= 0) {
+            return null;
+        }
+        return new TransportHealthArguments(sessionToken, managerGeneration.longValue());
+    }
+
+    private static final class TransportHealthArguments {
+        final String sessionToken;
+        final long managerGeneration;
+
+        TransportHealthArguments(String sessionToken, long managerGeneration) {
+            this.sessionToken = sessionToken;
+            this.managerGeneration = managerGeneration;
+        }
     }
 
     private void onChangeNotificationOptions(MethodCall call, Result result) {

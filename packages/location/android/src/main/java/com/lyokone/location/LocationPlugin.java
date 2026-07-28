@@ -23,6 +23,8 @@ public class LocationPlugin implements FlutterPlugin, ActivityAware {
     @Nullable
     private StreamHandlerImpl streamHandlerImpl;
     @Nullable
+    private TransportHealthStreamHandlerImpl transportHealthStreamHandler;
+    @Nullable
     private FlutterLocationService locationService;
     @Nullable
     private ActivityPluginBinding activityBinding;
@@ -33,6 +35,8 @@ public class LocationPlugin implements FlutterPlugin, ActivityAware {
         methodCallHandler.startListening(binding.getBinaryMessenger());
         streamHandlerImpl = new StreamHandlerImpl();
         streamHandlerImpl.startListening(binding.getBinaryMessenger());
+        transportHealthStreamHandler = new TransportHealthStreamHandlerImpl();
+        transportHealthStreamHandler.startListening(binding.getBinaryMessenger());
     }
 
     @Override
@@ -44,6 +48,10 @@ public class LocationPlugin implements FlutterPlugin, ActivityAware {
         if (streamHandlerImpl != null) {
             streamHandlerImpl.stopListening();
             streamHandlerImpl = null;
+        }
+        if (transportHealthStreamHandler != null) {
+            transportHealthStreamHandler.stopListening();
+            transportHealthStreamHandler = null;
         }
     }
 
@@ -107,6 +115,7 @@ public class LocationPlugin implements FlutterPlugin, ActivityAware {
         methodCallHandler.setLocationService(locationService);
 
         streamHandlerImpl.setLocation(locationService.getLocation());
+        transportHealthStreamHandler.setService(locationService);
     }
 
     private void dispose() {

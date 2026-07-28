@@ -78,6 +78,8 @@ public class FlutterLocation
 
     private final LocationManager locationManager;
     private final Context applicationContext;
+    @Nullable
+    private final AndroidLocationTransportHealthState transportHealthState;
 
     public SparseArray<Integer> mapFlutterAccuracy = new SparseArray<Integer>() {
         {
@@ -91,11 +93,19 @@ public class FlutterLocation
     };
 
     FlutterLocation(Context applicationContext, @Nullable Activity activity) {
+        this(applicationContext, activity, null);
+    }
+
+    FlutterLocation(
+            Context applicationContext,
+            @Nullable Activity activity,
+            @Nullable AndroidLocationTransportHealthState transportHealthState) {
         this(
                 resolveApplicationContext(applicationContext),
                 activity,
                 LocationServices.getFusedLocationProviderClient(resolveApplicationContext(applicationContext)),
-                LocationServices.getSettingsClient(resolveApplicationContext(applicationContext)));
+                LocationServices.getSettingsClient(resolveApplicationContext(applicationContext)),
+                transportHealthState);
     }
 
     @VisibleForTesting
@@ -104,7 +114,18 @@ public class FlutterLocation
             @Nullable Activity activity,
             FusedLocationProviderClient fusedLocationClient,
             SettingsClient settingsClient) {
+        this(applicationContext, activity, fusedLocationClient, settingsClient, null);
+    }
+
+    @VisibleForTesting
+    FlutterLocation(
+            Context applicationContext,
+            @Nullable Activity activity,
+            FusedLocationProviderClient fusedLocationClient,
+            SettingsClient settingsClient,
+            @Nullable AndroidLocationTransportHealthState transportHealthState) {
         this.applicationContext = resolveApplicationContext(applicationContext);
+        this.transportHealthState = transportHealthState;
         this.activity = activity;
         this.locationManager = (LocationManager) this.applicationContext.getSystemService(Context.LOCATION_SERVICE);
         mFusedLocationClient = fusedLocationClient;
@@ -137,6 +158,10 @@ public class FlutterLocation
             locationManager.removeNmeaListener(mMessageListener);
         }
         events = null;
+        if (transportHealthState != null) {
+            transportHealthState.setCoordinateStreamListening(false);
+            transportHealthState.setLocationRequestActive(false, false);
+        }
         mFusedLocationClient = null;
         mSettingsClient = null;
         locationSettingsRequestRunner = null;
@@ -236,6 +261,9 @@ public class FlutterLocation
             @Override
             public void onLocationResult(LocationResult locationResult) {
                 super.onLocationResult(locationResult);
+                if (transportHealthState != null) {
+                    transportHealthState.recordNativeDelivery();
+                }
                 Location location = locationResult.getLastLocation();
                 HashMap<String, Object> loc = new HashMap<>();
                 loc.put("latitude", location.getLatitude());
@@ -443,6 +471,44 @@ public class FlutterLocation
 
         if (mFusedLocationClient != null) {
             mFusedLocationClient.requestLocationUpdates(mLocationRequest, mLocationCallback, Looper.getMainLooper());
+            if (transportHealthState != null) {
+                transportHealthState.setLocationRequestActive(true, false);
+            }
+        }
+    }
+
+    void stopLocationUpdates() {
+        if (mFusedLocationClient != null && mLocationCallback != null) {
+            mFusedLocationClient.removeLocationUpdates(mLocationCallback);
+        }
+        if (transportHealthState != null) {
+            transportHealthState.setLocationRequestActive(false, false);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                && locationManager != null
+                && mMessageListener != null) {
+            locationManager.removeNmeaListener(mMessageListener);
+        }
+    }
+
+    void reassertLocationUpdates() {
+        if (mFusedLocationClient != null && mLocationCallback != null) {
+            mFusedLocationClient.removeLocationUpdates(mLocationCallback);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                && locationManager != null
+                && mMessageListener != null) {
+            locationManager.removeNmeaListener(mMessageListener);
+        }
+        startLocationUpdates();
+        if (transportHealthState != null) {
+            transportHealthState.setLocationRequestActive(true, true);
+        }
+    }
+
+    void setCoordinateStreamListening(boolean listening) {
+        if (transportHealthState != null) {
+            transportHealthState.setCoordinateStreamListening(listening);
         }
     }
 

@@ -117,6 +117,17 @@ void main() {
     expect(snapshot.coordinateStreamListening, isTrue);
     expect(snapshot.allowsBackgroundLocationUpdates, isTrue);
     expect(snapshot.pausesLocationUpdatesAutomatically, isFalse);
+    expect(snapshot.platform, 'android');
+    expect(snapshot.startedServiceActive, isTrue);
+    expect(snapshot.foregroundServiceActive, isTrue);
+    expect(snapshot.serviceGeneration, 7);
+    expect(snapshot.serviceStartId, 41);
+    expect(snapshot.boundClientCount, 1);
+    expect(snapshot.locationRequestActive, isTrue);
+    expect(snapshot.serviceLifecycleEventCounts, <String, int>{
+      'foregroundPromoted': 1,
+      'locationRequestStarted': 1,
+    });
   });
 
   test('debug pause stimulus carries the exact native session', () async {
@@ -197,10 +208,27 @@ void main() {
     expect(command.status, LocationTransportHealthCommandStatus.unknown);
     expect(event.type, LocationTransportHealthEventType.unknown);
   });
+
+  test('Android service lifecycle events remain typed observations', () async {
+    final eventFuture = transportHealth.events.first;
+    eventController.add(<String, dynamic>{
+      ..._snapshotMap(),
+      'status': 'event',
+      'eventType': 'serviceLifecycle',
+      'reason': 'clientUnbound',
+    });
+
+    final event = await eventFuture;
+
+    expect(event.type, LocationTransportHealthEventType.serviceLifecycle);
+    expect(event.reason, 'clientUnbound');
+    expect(event.snapshot.foregroundServiceActive, isTrue);
+  });
 }
 
 Map<String, dynamic> _snapshotMap() => <String, dynamic>{
-      'schemaVersion': 2,
+      'schemaVersion': 3,
+      'platform': 'android',
       'status': 'active',
       'managerGeneration': 7,
       'nativeDeliverySequence': 23,
@@ -221,4 +249,14 @@ Map<String, dynamic> _snapshotMap() => <String, dynamic>{
       'allowsBackgroundLocationUpdates': true,
       'pausesLocationUpdatesAutomatically': false,
       'applicationState': 2,
+      'startedServiceActive': true,
+      'foregroundServiceActive': true,
+      'serviceGeneration': 7,
+      'serviceStartId': 41,
+      'boundClientCount': 1,
+      'locationRequestActive': true,
+      'serviceLifecycleEventCounts': <String, int>{
+        'foregroundPromoted': 1,
+        'locationRequestStarted': 1,
+      },
     };

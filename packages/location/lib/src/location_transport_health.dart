@@ -111,6 +111,9 @@ enum LocationTransportHealthEventType {
   /// Native location updates were reasserted without a stop.
   reasserted,
 
+  /// Android foreground-service or coordinate-request ownership changed.
+  serviceLifecycle,
+
   /// The native event is newer than this Dart client.
   unknown,
 }
@@ -265,6 +268,14 @@ class LocationTransportHealthSnapshot {
     required this.allowsBackgroundLocationUpdates,
     required this.pausesLocationUpdatesAutomatically,
     required this.applicationState,
+    this.platform = 'unknown',
+    this.startedServiceActive = false,
+    this.foregroundServiceActive = false,
+    this.serviceGeneration = 0,
+    this.serviceStartId = 0,
+    this.boundClientCount = 0,
+    this.locationRequestActive = false,
+    this.serviceLifecycleEventCounts = const <String, int>{},
   });
 
   /// Decodes a native snapshot.
@@ -293,6 +304,15 @@ class LocationTransportHealthSnapshot {
       pausesLocationUpdatesAutomatically:
           map['pausesLocationUpdatesAutomatically'] == true,
       applicationState: _readInt(map['applicationState']) ?? 0,
+      platform: map['platform'] as String? ?? 'unknown',
+      startedServiceActive: map['startedServiceActive'] == true,
+      foregroundServiceActive: map['foregroundServiceActive'] == true,
+      serviceGeneration: _readInt(map['serviceGeneration']) ?? 0,
+      serviceStartId: _readInt(map['serviceStartId']) ?? 0,
+      boundClientCount: _readInt(map['boundClientCount']) ?? 0,
+      locationRequestActive: map['locationRequestActive'] == true,
+      serviceLifecycleEventCounts:
+          _readCountMap(map['serviceLifecycleEventCounts']),
     );
   }
 
@@ -349,6 +369,30 @@ class LocationTransportHealthSnapshot {
 
   /// Raw UIApplication state value at observation time.
   final int applicationState;
+
+  /// Native platform that produced this snapshot.
+  final String platform;
+
+  /// Whether Android retains the started-service lifetime.
+  final bool startedServiceActive;
+
+  /// Whether Android has promoted the service with a location notification.
+  final bool foregroundServiceActive;
+
+  /// Exact Android foreground-service generation.
+  final int serviceGeneration;
+
+  /// Android start ID associated with [serviceGeneration].
+  final int serviceStartId;
+
+  /// Number of clients currently bound to the Android service.
+  final int boundClientCount;
+
+  /// Whether a native fused-location request is active.
+  final bool locationRequestActive;
+
+  /// Bounded Android service and coordinate-request lifecycle counters.
+  final Map<String, int> serviceLifecycleEventCounts;
 }
 
 /// Typed native state transition with its contemporaneous snapshot.
@@ -384,7 +428,7 @@ class LocationTransportHealthEvent {
   final LocationTransportHealthSnapshot snapshot;
 }
 
-/// iOS native transport-health command and observation client.
+/// Native transport-health command and observation client.
 class LocationTransportHealth {
   /// Returns the process-wide client.
   factory LocationTransportHealth() => instance;
@@ -565,6 +609,7 @@ LocationTransportHealthEventType _parseEventType(Object? value) {
     'resumed' => LocationTransportHealthEventType.resumed,
     'authorization' => LocationTransportHealthEventType.authorization,
     'reasserted' => LocationTransportHealthEventType.reasserted,
+    'serviceLifecycle' => LocationTransportHealthEventType.serviceLifecycle,
     _ => LocationTransportHealthEventType.unknown,
   };
 }

@@ -27,6 +27,7 @@ public class StreamHandlerImplTest {
         verify(sink).error("PERMISSION_DENIED", "Location permission is unavailable", null);
         verify(location, never()).requestPermissions();
         verify(location, never()).startRequestingLocation();
+        verify(location).setCoordinateStreamListening(false);
         assertNull(location.events);
     }
 
@@ -41,6 +42,7 @@ public class StreamHandlerImplTest {
         handler.onListen(null, sink);
 
         verify(location).startRequestingLocation();
+        verify(location).setCoordinateStreamListening(true);
         verify(location, never()).requestPermissions();
     }
 
@@ -56,6 +58,20 @@ public class StreamHandlerImplTest {
         handler.onListen(null, sink);
 
         verify(location).startRequestingLocation();
+        verify(location).setCoordinateStreamListening(true);
         verify(sink, never()).error("NO_ACTIVITY", null, null);
+    }
+
+    @Test
+    public void cancelStopsNativeUpdatesAndDetachesCoordinateStream() {
+        FlutterLocation location = mock(FlutterLocation.class);
+        StreamHandlerImpl handler = new StreamHandlerImpl();
+        handler.setLocation(location);
+
+        handler.onCancel(null);
+
+        verify(location).stopLocationUpdates();
+        verify(location).setCoordinateStreamListening(false);
+        assertNull(location.events);
     }
 }
