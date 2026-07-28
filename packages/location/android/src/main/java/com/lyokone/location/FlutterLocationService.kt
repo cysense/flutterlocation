@@ -150,6 +150,7 @@ class FlutterLocationService : Service() {
 
     private val foregroundSession = ForegroundServiceSessionState()
     private val pendingStarts = mutableMapOf<Long, MethodChannel.Result>()
+    private val canceledStarts = mutableSetOf<Long>()
 
     private var activity: Activity? = null
 
@@ -194,6 +195,15 @@ class FlutterLocationService : Service() {
         val pending = pendingStarts.remove(generation)
         if (generation <= 0L) {
             pending?.error("INVALID_GENERATION", "Foreground generation must be positive.", null)
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
+        if (canceledStarts.remove(generation)) {
+            pending?.error(
+                "FOREGROUND_START_CANCELED",
+                "Foreground start was canceled before promotion.",
+                null
+            )
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
@@ -257,6 +267,7 @@ class FlutterLocationService : Service() {
             it.error("FOREGROUND_SERVICE_DESTROYED", "Foreground service was destroyed.", null)
         }
         pendingStarts.clear()
+        canceledStarts.clear()
         location?.dispose()
         location = null
         backgroundNotification = null
@@ -311,6 +322,16 @@ class FlutterLocationService : Service() {
     }
 
     fun stopForegroundMode(generation: Long): Map<String, Any?> {
+        val pending = pendingStarts.remove(generation)
+        if (pending != null) {
+            canceledStarts.add(generation)
+            pending.error(
+                "FOREGROUND_START_CANCELED",
+                "Foreground start was canceled before promotion.",
+                null
+            )
+            return foregroundStopPayload(generation, stopped = true, stale = false)
+        }
         return when (val decision = foregroundSession.stop(generation)) {
             is ForegroundServiceSessionState.StopDecision.Stopped -> {
                 Log.d(TAG, "Stop foreground generation $generation.")
